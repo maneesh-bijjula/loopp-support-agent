@@ -1,0 +1,27 @@
+{
+  "name": "loopp-support-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13.0" },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "dev:server": "node --env-file-if-exists=.env --watch server/index.mjs",
+    "build": "tsc --noEmit && vite build",
+    "start": "node --env-file-if-exists=.env server/index.mjs",
+    "test": "node --test",
+    "seed": "node --env-file-if-exists=.env server/seed.mjs"
+  },
+  "dependencies": {
+    "pg": "^8",
+    "react": "^19",
+    "react-dom": "^19",
+    "ws": "^8"
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "^5",
+    "vite": "^7"
+  }
+}
