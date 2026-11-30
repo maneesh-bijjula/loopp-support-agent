@@ -132,14 +132,16 @@ export function createApp({ settings = config, store = settings.live ? pgStore(s
     const ready = sessionFor(id).then(async (session) => {
       if (socket.readyState !== WebSocket.OPEN) return;
       const prior = clients.get(id);
+      client = { session, active: null, replaced: false, close: () => socket.close(4001, 'Opened in another tab'), ready: null };
+      clients.set(id, client);
       if (prior) {
         prior.replaced = true;
+        prior.active?.abort.abort('opened in another tab');
         prior.close();
-        await prior.active?.done;
+        client.ready = Promise.all([prior.ready, prior.active?.done]);
+        await client.ready;
       }
-      if (socket.readyState !== WebSocket.OPEN) return;
-      client = { session, active: null, replaced: false, close: () => socket.close(4001, 'Opened in another tab') };
-      clients.set(id, client);
+      if (client.replaced || socket.readyState !== WebSocket.OPEN) return;
       send({ type: 'session', state: snapshot(session) });
     }).catch(() => { failure(); socket.close(1011); });
 
@@ -173,10 +175,10 @@ export function createApp({ settings = config, store = settings.live ? pgStore(s
             citations: result.citations, status: trace.status };
           if (result.output) session.messages.push(assistant);
           session.traces = [...session.traces.slice(-19), trace];
+          // Persist the action and transcript before acknowledging the answer or starting synthesis.
+          await store.save(id, session);
           emit({ type: 'turn.answer', message: result.output ? assistant : null, pending: session.pending,
             tickets: session.tickets, trace });
-          // Persist the action and transcript before potentially slow audio synthesis.
-          await store.save(id, session);
           if (channel === 'voice' && settings.deepgramKey && result.output && !abort.signal.aborted) {
             try {
               await speak(result.output, abort.signal, (pcm) => {
@@ -238,6 +240,18 @@ export function createApp({ settings = config, store = settings.live ? pgStore(s
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'turn.cancel') { stop('cancelled'); return; }
       if (msg.type === 'voice.stop') { stopVoice(); stop('voice disabled'); return; }
+      if (msg.type === 'voice.interrupted' && typeof msg.turnId === 'string') {
+        enqueue(async () => {
+          if (!client || client.replaced) return;
+          await client.active?.done;
+          const trace = client.session.traces.find(({ id }) => id === msg.turnId);
+          if (trace?.channel !== 'voice' || trace.voiceInterrupted) return;
+          trace.voiceInterrupted = true;
+          await store.save(id, client.session);
+          send({ type: 'trace.update', trace });
+        });
+        return;
+      }
       if (msg.type === 'turn.submit') {
         enqueue(() => submit(msg.text, !settings.deepgramKey && msg.channel === 'voice' ? 'voice' : 'chat',
           settings.faults && faults.has(msg.fault) ? msg.fault : undefined));
@@ -274,7 +288,7 @@ export function createApp({ settings = config, store = settings.live ? pgStore(s
 if (isMain) {
   validateConfig();
   const { server, sockets, store } = createApp();
-  server.listen(config.port, '0.0.0.0', () => console.log(`HarborDesk (${config.mode}) on port ${config.port}`));
+  server.listen(config.port, process.env.BIND_HOST || '127.0.0.1', () => console.log(`HarborDesk (${config.mode}) on port ${config.port}`));
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => {
     for (const socket of sockets.clients) socket.close(1001, 'Server restart');
     setTimeout(() => process.exit(1), 4000).unref();

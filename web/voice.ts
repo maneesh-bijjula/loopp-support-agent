@@ -35,6 +35,7 @@ export function useVoice({ send, audio, onPartial, onBargeIn, onError }: {
   const followup = useRef<number | undefined>(undefined);
 
   function cut() {
+    const interrupted = sources.current.size > 0 || Boolean(recognition.current && window.speechSynthesis?.speaking);
     playAt.current = 0;
     for (const source of sources.current) {
       source.onended = null;
@@ -45,6 +46,7 @@ export function useVoice({ send, audio, onPartial, onBargeIn, onError }: {
     pendingSpeech.current = false;
     if (window.speechSynthesis?.speaking || window.speechSynthesis?.pending) window.speechSynthesis.cancel();
     if (enabled.current && ready.current) setStatus('listening');
+    return interrupted;
   }
 
   function stop(notify = true) {

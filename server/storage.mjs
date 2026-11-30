@@ -30,7 +30,9 @@ export function memoryStore() {
 }
 
 export function pgStore(connectionString) {
-  const pool = new pg.Pool({ connectionString, max: 8, connectionTimeoutMillis: 2500, statement_timeout: 3500 });
+  const pool = new pg.Pool({ connectionString, max: 8, connectionTimeoutMillis: 2500, statement_timeout: 3500,
+    onConnect: (client) => client.query('SET search_path TO public, extensions'),
+  });
   pool.on('error', (error) => console.error('Idle database connection failed', error.code || error.name));
   return {
     async load(id) {

@@ -28,3 +28,7 @@ CREATE TABLE IF NOT EXISTS support_tickets (
 );
 
 CREATE INDEX IF NOT EXISTS support_tickets_created_at ON support_tickets (created_at);
+
+ALTER TABLE support_policy_sections ENABLE ROW LEVEL SECURITY;
+ALTER TABLE support_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE support_tickets ENABLE ROW LEVEL SECURITY;

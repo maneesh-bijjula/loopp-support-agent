@@ -10,7 +10,7 @@ export type Trace = {
   retrieval: { id: string; title: string; score: number }[];
   prompt: { template: string; input: unknown } | null; model: string | null;
   inputTokens: number | null; outputTokens: number | null; embeddingTokens: number | null; cost: number | null;
-  firstTextMs: number | null; firstAudioMs: number | null; totalMs: number; escalation?: string; error?: string;
+  firstTextMs: number | null; firstAudioMs: number | null; totalMs: number; escalation?: string; error?: string; voiceInterrupted?: boolean;
 };
 export type Session = {
   accountId: string; accounts: { id: string; label: string }[]; messages: Message[]; traces: Trace[];
@@ -24,6 +24,7 @@ export type Receive =
   | { type: 'citation'; turnId: string; citation: Citation }
   | { type: 'turn.answer'; turnId: string; message: Message | null; pending: Pending; tickets: Ticket[]; trace: Trace }
   | { type: 'turn.end'; turnId: string; trace: Trace }
+  | { type: 'trace.update'; trace: Trace }
   | { type: 'turn.error'; turnId: string; message: string }
   | { type: 'voice.audio'; turnId: string; pcm: string }
   | { type: 'voice.partial' | 'voice.final'; text: string }

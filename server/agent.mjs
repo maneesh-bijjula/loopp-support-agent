@@ -6,7 +6,7 @@ import { ProviderError, chooseEvidence, embed, estimateCost, policyPrompt } from
 
 const confirm = /^(yes(?: please| do it)?|confirm(?: it)?|please confirm|go ahead|open (?:the |a )?(?:billing review|ticket)|submit (?:it|the (?:billing review|ticket)))$/i;
 const decline = /^(no(?: thanks| thank you)?|never mind|stop|cancel(?: it| that)?|do not (?:open|submit)(?: it| (?:a|the) ticket)?)$/i;
-const reviewRequest = /\b(open|create|file|submit|start|raise)\b.{0,45}\b(billing review|billing ticket|review|ticket|support case)\b/i;
+const reviewRequest = /\b(open|create|file|submit|start|raise)\b.{0,45}\b(billing review|billing ticket|billing support case)\b/i;
 const negativeAction = /\b(?:don['’]t|do not|never|without|can['’]t|cannot)\b/i;
 const priorReference = /\b(that|it|then|same|my plan|my contract|what about|how long)\b/i;
 const invoiceCheck = /\bINV[ -]?(\d+)\b/i;
@@ -16,7 +16,7 @@ const handoff = 'I couldn’t verify an answer from the available support polici
 
 export function redact(text) {
   return text.replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email removed]')
-    .replace(/\b(?:\d[ -]?){10,16}\b/g, '[number removed]')
+    .replace(/\b\d(?:[ -]?\d){9,15}\b/g, '[number removed]')
     .replace(/\b(?:sk|dg)-[a-z0-9_-]{15,}\b/gi, '[secret removed]');
 }
 
@@ -30,7 +30,8 @@ export function demoSearch(text, context, account) {
   return policies.filter((section) => eligible(section, account)).map((section) => {
     const matches = matchedTopics(text, section.topics);
     const previous = matchedTopics(context, section.topics);
-    const score = matches.length ? 0.43 + Math.min(0.42, matches.length * 0.09) + Math.min(0.12, previous.length * 0.04)
+    const specificity = matches.reduce((weight, match) => weight + (match.includes(' ') ? 0.22 : 0.09), 0);
+    const score = matches.length ? 0.43 + Math.min(0.42, specificity) + Math.min(0.08, previous.length * 0.03)
       : previous.length && context ? 0.43 + Math.min(0.12, previous.length * 0.04) : 0;
     return { ...section, score: Number(score.toFixed(2)) };
   }).filter(({ score }) => score >= 0.43).sort((a, b) => b.score - a.score).slice(0, 4);
@@ -95,8 +96,8 @@ export async function runTurn({ id, sessionId, session, text, channel, fault, se
   };
   const cite = (citation) => {
     if (citations.some((existing) => existing.excerpt === citation.excerpt)) return;
-    citations.push(citation);
     say(citation.excerpt);
+    citations.push(citation);
     emit({ type: 'citation', citation });
   };
   const normalized = compact(text);
@@ -218,8 +219,8 @@ export async function runTurn({ id, sessionId, session, text, channel, fault, se
         tool_failure: 'The contract check is temporarily unavailable. Your conversation is saved. Try again in a moment.',
       };
       trace.status = 'failed';
-      trace.error = error.code || 'unavailable';
-      say(messages[error.code] || 'A support service is temporarily unavailable. Your conversation is saved. Please try again.');
+      trace.error = error.name === 'TimeoutError' ? 'timeout' : typeof error.code === 'string' ? error.code : 'unavailable';
+      say(messages[trace.error] || 'A support service is temporarily unavailable. Your conversation is saved. Please try again.');
     }
   }
   return finish();

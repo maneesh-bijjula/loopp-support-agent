@@ -38,6 +38,7 @@ function TraceDrawer({ trace, traces, selected, select, steps, inProgress, close
     {(!trace && !inProgress) && <p className="drawer-empty">Send a message to see how the agent handles it.</p>}
     {trace && <>
       <div className={`trace-state ${trace.status}`}>{statuses[trace.status]}{trace.escalation ? ` · ${trace.escalation}` : ''}</div>
+      {trace.voiceInterrupted && <p className="muted">Playback was interrupted in the browser.</p>}
       <div className="metrics">
         {[['First text', ms(trace.firstTextMs)], ['First audio frame', ms(trace.firstAudioMs)], ['Total', ms(trace.totalMs)],
           ['Estimated OpenAI cost', money(trace.cost)], ['Input / output tokens', `${trace.inputTokens ?? '—'} / ${trace.outputTokens ?? '—'}`],
@@ -114,10 +115,14 @@ function App() {
 
   function stopResponse() {
     silencedTurn.current = activeId.current;
-    voice.cut();
+    cutPlayback();
     voice.resumeBrowser();
     setStreaming(false);
     send({ type: 'turn.cancel' });
+  }
+
+  function cutPlayback() {
+    if (voice.cut() && activeId.current) send({ type: 'voice.interrupted', turnId: activeId.current });
   }
 
   receive.current = (event) => {
@@ -139,7 +144,7 @@ function App() {
     if (event.type === 'voice.speech_start') {
       silencedTurn.current = activeId.current;
       setStreaming(false);
-      voice.cut();
+      cutPlayback();
       return;
     }
     if (event.type === 'voice.partial') { setPartial(event.text); return; }
@@ -147,6 +152,10 @@ function App() {
     if (event.type === 'voice.ready') { voice.markReady(); return; }
     if (event.type === 'voice.error') { voice.stop(false); setNotice(event.message); return; }
     if (event.type === 'error' || event.type === 'voice.warning') { setNotice(event.message); return; }
+    if (event.type === 'trace.update') {
+      setTraces((items) => upsert(items, event.trace, (trace) => trace.id));
+      return;
+    }
     if (!('turnId' in event) || event.turnId !== activeId.current) return;
     if (event.type === 'step') setSteps((items) => upsert(items, event.step, (step) => step.name));
     if (event.type === 'assistant.delta' && silencedTurn.current !== event.turnId) {
@@ -227,7 +236,7 @@ function App() {
   function submit(text: string, useFault = false) {
     const value = text.trim();
     if (!value || !connected) return;
-    voice.cut();
+    cutPlayback();
     if (active) send({ type: 'turn.cancel' });
     if (send({ type: 'turn.submit', text: value, ...(useFault && fault ? { fault } : {}) })) {
       setInput(''); setFault(''); setNotice(''); followScroll.current = true;

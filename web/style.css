@@ -154,14 +154,14 @@ h1 { font-size: clamp(1.35rem, 2.1vw, 1.8rem); letter-spacing: -.045em; line-hei
   .header-inner { min-height: 60px; }
   .brand, .header-actions { gap: 8px; }
   .connection { display: none; }
-  .layout, .layout:has(.trace-drawer) { display: flex; flex-direction: column; min-height: calc(100dvh - 60px); padding: 10px; gap: 9px; }
-  .sidebar { flex: none; flex-direction: row; flex-wrap: wrap; gap: 6px 12px; padding: 8px 9px; }
+  .layout, .layout:has(.trace-drawer) { display: flex; flex-direction: column; height: calc(100dvh - 60px); min-height: 430px; padding: 10px; gap: 9px; }
+  .sidebar { flex: none; flex-direction: row; flex-wrap: wrap; gap: 6px 12px; padding: 8px 9px; max-height: 31dvh; overflow: auto; }
   .side-section { border: 0; padding: 0; flex: 1 1 140px; }
   .side-section h2 { font-size: .79rem; margin-bottom: 4px; }
   .side-section p, .prompt-section, .mode-label { display: none; }
   .receipts { flex-basis: 100%; }
   .receipts div { display: inline-block; margin: 0 5px 0 0; }
-  .conversation { height: max(480px, calc(100dvh - 151px)); min-height: 0; }
+  .conversation { height: auto; min-height: 0; flex: 1 1 auto; }
   .conversation-head { padding: 12px; }
   .conversation-head p { font-size: .8rem; }
   .voice-toggle { padding: 8px; }
