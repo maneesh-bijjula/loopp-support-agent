@@ -10,6 +10,7 @@ import { accounts, newSession } from './fixtures.mjs';
 import { memoryStore, pgStore } from './storage.mjs';
 import { redact, runTurn } from './agent.mjs';
 import { openTranscription, streamSpeech } from './voice.mjs';
+import { seedPolicies } from './seed.mjs';
 
 const dist = fileURLToPath(new URL('../dist', import.meta.url));
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -296,6 +297,9 @@ export function createApp({ settings = config, store = settings.live ? pgStore(s
 if (isMain) {
   validateConfig();
   const { server, sockets, store } = createApp();
+  if (config.live && process.env.SEED_POLICIES_ON_START === 'true' && !await store.ready()) {
+    await seedPolicies(store);
+  }
   server.listen(config.port, process.env.BIND_HOST || '127.0.0.1', () => console.log(`HarborDesk (${config.mode}) on port ${config.port}`));
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => {
     for (const socket of sockets.clients) socket.close(1001, 'Server restart');

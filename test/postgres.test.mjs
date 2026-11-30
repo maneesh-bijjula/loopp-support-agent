@@ -15,6 +15,7 @@ test('pgvector applies plan and contract filters and persists a single review re
   await admin.query('CREATE SCHEMA IF NOT EXISTS extensions; CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions;');
   const store = pgStore(connection);
   t.after(() => store.close());
+  assert.equal(await store.ready(), false);
   const vector = (first, second) => [first, second, ...Array(1534).fill(0)];
   const fixtureVectors = {
     'annual-review': vector(0.9, 0.3), 'monthly-review': vector(1, 0),

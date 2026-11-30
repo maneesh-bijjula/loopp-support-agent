@@ -61,10 +61,12 @@ export function pgStore(connectionString) {
       return rows;
     },
     async install(sections) {
-      await pool.query(await readFile(new URL('./schema.sql', import.meta.url), 'utf8'));
+      const schema = await readFile(new URL('./schema.sql', import.meta.url), 'utf8');
       const conn = await pool.connect();
       try {
         await conn.query('BEGIN');
+        await conn.query('SELECT pg_advisory_xact_lock(470113)');
+        await conn.query(schema);
         await conn.query('DELETE FROM support_policy_sections');
         for (const { id, title, version, tier, contract, topics, body, vector } of sections) {
           await conn.query(`INSERT INTO support_policy_sections (id, title, version, tier, contract, topics, body, embedding)
@@ -83,8 +85,13 @@ export function pgStore(connectionString) {
       await pool.query("DELETE FROM support_tickets WHERE created_at < now() - interval '1 day'");
     },
     async ready() {
-      const { rows } = await pool.query('SELECT count(*) AS count FROM support_policy_sections');
-      return Number(rows[0].count) > 0;
+      try {
+        const { rows } = await pool.query('SELECT EXISTS (SELECT 1 FROM support_policy_sections) AS seeded');
+        return rows[0].seeded;
+      } catch (error) {
+        if (error.code === '42P01') return false;
+        throw error;
+      }
     },
     close: () => pool.end(),
   };
