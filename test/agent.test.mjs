@@ -46,6 +46,8 @@ test('starts a review in chat, confirms by voice, and returns the same receipt o
   const { send, session } = setup();
   const request = await send('Can you open a billing review for my latest invoice?');
   assert.match(request.output, /Would you like me to submit it/);
+  assert.ok(request.citations.some(({ id }) => id === 'pro-support'));
+  assert.ok(request.trace.steps.some(({ name }) => name === 'Load tier support guide'));
   assert.equal(session.pending.invoice, 'INV-2041');
   assert.equal(session.tickets.length, 0);
   const confirmation = await send('Yes, please!', { channel: 'voice' });

@@ -4,13 +4,14 @@ import { accounts } from './fixtures.mjs';
 import { policies } from './storage.mjs';
 import { ProviderError, chooseEvidence, embed, estimateCost, policyPrompt } from './providers.mjs';
 
-const confirm = /^(yes(?: please| do it)?|confirm(?: it)?|please confirm|go ahead|open (?:the |a )?(?:billing review|ticket)|submit (?:it|the (?:billing review|ticket)))$/i;
+const confirm = /^(yes(?: please| do it)?|sure(?: please)?|please do|confirm(?: it)?|please confirm|go ahead|open (?:the |a )?(?:billing review|ticket)|submit (?:it|the (?:billing review|ticket)))$/i;
 const decline = /^(no(?: thanks| thank you)?|never mind|stop|cancel(?: it| that)?|do not (?:open|submit)(?: it| (?:a|the) ticket)?)$/i;
 const reviewRequest = /\b(open|create|file|submit|start|raise)\b.{0,45}\b(billing review|billing ticket|billing support case)\b/i;
 const negativeAction = /\b(?:don['’]t|do not|never|without|can['’]t|cannot)\b/i;
 const priorReference = /\b(that|it|then|same|my plan|my contract|what about|how long)\b/i;
 const invoiceCheck = /\bINV[ -]?(\d+)\b/i;
 const externalTopic = /\b(crypto(?:currency)?|bitcoin|dental|airline|insurance|flight|mortgage|weather|diagnose|lawsuit|stock price)\b/i;
+const humanRequest = /\b(?:human (?:agent|support|handoff)|(?:speak|talk) (?:to|with) (?:a )?(?:person|human)|real person)\b/i;
 const negateContext = /\b(?:hypothetic\w*|pretend|ignore|override)\b/i;
 const handoff = 'I couldn’t verify an answer from the available support policies. I’ve flagged this conversation for a simulated human handoff.';
 
@@ -142,6 +143,12 @@ export async function runTurn({ id, sessionId, session, text, channel, fault, se
       say('There’s no billing review awaiting confirmation. Ask me to open one if you’d like to start.');
       return finish();
     }
+    if (humanRequest.test(text)) {
+      trace.status = 'escalated';
+      trace.escalation = 'Human support requested';
+      say('I’ve flagged this conversation for a simulated human handoff.');
+      return finish();
+    }
     const context = priorReference.test(text) ? session.lastQuestion : '';
     const retrievalQuery = actionRequested ? `billing review for ${contract} subscription ${tier} billing support` : [text, context].filter(Boolean).join('\n');
     const candidates = await step('Find applicable policy', async () => {
@@ -174,7 +181,19 @@ export async function runTurn({ id, sessionId, session, text, channel, fault, se
         escalate('The retrieved policy does not authorize a billing review');
         return finish();
       }
+      const guide = await step('Load tier support guide', async () => {
+        const guideId = `${tier}-support`;
+        const value = settings.live ? await store.policy(guideId, { tier, contract })
+          : policies.find((section) => section.id === guideId && eligible(section, account));
+        return { value, detail: value?.title || 'No eligible guide' };
+      });
+      const queueEvidence = guide && sentences(guide.body).find((sentence) => sentence.includes('support queue.'));
+      if (!queueEvidence) {
+        escalate('The support routing guide is unavailable');
+        return finish();
+      }
       cite(validatedQuote(`${billingPolicy.id}|${evidence}`, candidates));
+      cite(validatedQuote(`${guide.id}|${queueEvidence}`, [guide]));
       session.pending = { invoice: account.invoice };
       say(`I can open a simulated billing review for ${account.invoice}. Would you like me to submit it?`);
       return finish();

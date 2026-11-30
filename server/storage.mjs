@@ -47,6 +47,11 @@ export function pgStore(connectionString) {
         ON CONFLICT (session_id, action_key) DO UPDATE SET action_key = EXCLUDED.action_key RETURNING receipt`, [id, key, receipt]);
       return rows[0].receipt;
     },
+    async policy(id, account) {
+      const { rows } = await pool.query(`SELECT id, title, version, tier, contract, body FROM support_policy_sections
+        WHERE id = $1 AND tier IN ('all', $2) AND contract IN ('all', $3)`, [id, account.tier, account.contract]);
+      return rows[0];
+    },
     async search(vector, account, threshold) {
       const { rows } = await pool.query(`SELECT id, title, version, tier, contract, topics, body,
         1 - (embedding <=> $1::vector) AS score FROM support_policy_sections

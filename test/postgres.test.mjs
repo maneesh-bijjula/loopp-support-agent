@@ -24,6 +24,8 @@ test('pgvector applies plan and contract filters and persists a single review re
   assert.equal(await store.ready(), true);
   const matches = await store.search(vector(1, 0), { tier: 'pro', contract: 'annual' }, 0.7);
   assert.deepEqual(matches.map(({ id }) => id), ['annual-review', 'pro-support']);
+  assert.equal((await store.policy('pro-support', { tier: 'pro', contract: 'annual' })).id, 'pro-support');
+  assert.equal(await store.policy('starter-support', { tier: 'pro', contract: 'annual' }), undefined);
   assert.equal((await store.search(vector(-1, 0), { tier: 'pro', contract: 'annual' }, 0.7)).length, 0);
   const id = randomUUID();
   const state = newSession();
