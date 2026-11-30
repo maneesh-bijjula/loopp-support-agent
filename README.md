@@ -22,6 +22,23 @@ To work with hot reload, run `npm run dev:server` and `npm run dev` in separate 
 4. On Render, connect the private GitHub repository as a Blueprint and supply the database and provider secrets. `render.yaml` uses a paid Starter service, one instance, managed HTTPS, and policy seeding before each deployment. To use a free web service, seed against its database separately and omit the Blueprint pre-deploy command. Expect a cold start on the free plan.
 5. Open the HTTPS URL in Chrome. Try the scripted cases below. A live configuration requires microphone permission and active provider projects with API access. `DEMO_FAULTS=true` exposes the one-turn failure selector for the review.
 
+## Verify the deployed demo
+
+Run the smoke check against the exact link you plan to send. It opens a fresh session, checks a cited refund answer and streamed tool progress, confirms one Priority ticket, retries the same write, and checks escalation. `--live` fails if the host is running the local demo configuration.
+
+```sh
+npm run smoke -- https://your-demo-host.example --live
+```
+
+To exercise transcription and synthesis with the same test, add a short mono, signed 16-bit PCM WAV of “Yes, please.” For example, on macOS you can generate it without a microphone:
+
+```sh
+say --file-format=WAVE --data-format=LEI16@24000 --channels=1 -o /tmp/harbordesk-confirm.wav 'Yes, please.'
+npm run smoke -- https://your-demo-host.example --live --audio=/tmp/harbordesk-confirm.wav
+```
+
+The audio check uses the real speech-provider session and verifies a partial transcript, the confirmed ticket, and returned PCM frames. Also interrupt a spoken answer in Chrome on the deployed site to verify browser playback and microphone permissions.
+
 ## Architecture
 
 ```mermaid
@@ -57,4 +74,4 @@ The suite exercises the orchestration, source validation, fault handling, WebSoc
 | Select the unverified persona and request a ticket | Stops at identity verification. |
 | Turn on a model timeout, rate limit, or tool failure | Displays a specific fallback. A subsequent turn can proceed normally. |
 
-[Walkthrough outline](docs/walkthrough.md)
+[Walkthrough script](docs/walkthrough.md)

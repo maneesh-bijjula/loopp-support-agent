@@ -10,7 +10,8 @@
     "build": "tsc --noEmit && vite build",
     "start": "node --env-file-if-exists=.env server/index.mjs",
     "test": "node --test",
-    "seed": "node --env-file-if-exists=.env server/seed.mjs"
+    "seed": "node --env-file-if-exists=.env server/seed.mjs",
+    "smoke": "node scripts/smoke-demo.mjs"
   },
   "dependencies": {
     "pg": "^8",
