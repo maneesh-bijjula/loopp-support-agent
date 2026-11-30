@@ -71,11 +71,13 @@ test('WebSocket session carries confirmation across modes, cancels audio, and re
   client.send({ type: 'voice.start', sampleRate: 48000 });
   await client.wait((e) => e.type === 'voice.ready');
   client.ws.send(Buffer.alloc(8));
+  client.ws.send(Buffer.alloc(8));
+  client.ws.send(Buffer.alloc(7));
   recognizer.onEvent({ type: 'voice.partial', text: 'Yes' });
   recognizer.onEvent({ type: 'voice.final', text: 'Yes, please' });
   const receipt = await client.wait((e) => e.type === 'turn.answer' && e.trace.channel === 'voice');
   assert.ok(client.events.some((e) => e.type === 'voice.partial' && e.text === 'Yes'));
-  assert.equal(inboundBytes, 8);
+  assert.equal(inboundBytes, 16);
   assert.match(receipt.tickets[0].id, /^BR-/);
   assert.equal(receipt.tickets[0].queue, 'Priority');
   await client.wait((e) => e.type === 'voice.audio' && e.turnId === receipt.turnId);

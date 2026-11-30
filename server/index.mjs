@@ -113,7 +113,9 @@ export function createApp({ settings = config, store = settings.live ? pgStore(s
     let voice;
     let alive = true;
     let accepting = true;
-    let lastAudio = 0;
+    let audioBudget = 0;
+    let bytesPerSecond = 0;
+    let budgetAt = performance.now();
     const send = (event) => {
       if (socket.readyState !== WebSocket.OPEN) return;
       if (socket.bufferedAmount > 524_288) return socket.close(1013, 'Slow connection');
@@ -214,6 +216,9 @@ export function createApp({ settings = config, store = settings.live ? pgStore(s
       if (!consume(`voice:${id}`, 6) || !consume('voice:global', 32)) {
         return send({ type: 'voice.error', message: 'The live voice demo is busy. You can keep chatting.' });
       }
+      bytesPerSecond = sampleRate * 2;
+      audioBudget = bytesPerSecond;
+      budgetAt = performance.now();
       voice = transcribe({ sampleRate, onEvent(event) {
         if (event.type === 'voice.speech_start') stop('barge-in');
         if (event.type === 'voice.final') {
@@ -227,10 +232,13 @@ export function createApp({ settings = config, store = settings.live ? pgStore(s
     }
     socket.on('message', (data, binary) => {
       if (binary) {
-        const now = Date.now();
-        if (voice && data.length <= 16_384 && now - lastAudio >= 12) {
+        if (!voice || !data.length || data.length % 2 || data.length > 16_384) return;
+        const now = performance.now();
+        audioBudget = Math.min(bytesPerSecond, audioBudget + (now - budgetAt) * bytesPerSecond / 1000);
+        budgetAt = now;
+        if (audioBudget >= data.length) {
+          audioBudget -= data.length;
           voice.audio(data);
-          lastAudio = now;
         }
         return;
       }
