@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: loopp-support-agent
+    runtime: node
+    plan: starter
+    numInstances: 1
+    buildCommand: npm ci --include=dev && npm run build
+    preDeployCommand: npm run seed
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: BIND_HOST
+        value: '0.0.0.0'
+      - key: APP_MODE
+        value: live
+      - key: DEMO_FAULTS
+        value: 'true'
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: DEEPGRAM_API_KEY
+        sync: false
