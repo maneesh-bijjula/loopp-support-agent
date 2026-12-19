@@ -137,6 +137,7 @@ function App() {
     if (event.type === 'turn.start') {
       activeId.current = event.turnId;
       silencedTurn.current = '';
+      if (event.message.channel === 'voice') voice.awaitBrowserResponse();
       setActive(event.turnId); setStreaming(true); setSteps([]); setPartial('');
       setMessages((items) => [...items.slice(-38), event.message]);
       return;
@@ -237,6 +238,7 @@ function App() {
     const value = text.trim();
     if (!value || !connected) return;
     cutPlayback();
+    voice.resumeBrowser();
     if (active) send({ type: 'turn.cancel' });
     if (send({ type: 'turn.submit', text: value, ...(useFault && fault ? { fault } : {}) })) {
       setInput(''); setFault(''); setNotice(''); followScroll.current = true;
@@ -246,7 +248,7 @@ function App() {
   function closeTrace() { setDrawer(false); traceButton.current?.focus(); }
   const trace = selection ? traces.find((item) => item.id === selection) : traces.at(-1);
   const traceRunning = Boolean(active && streaming && !selection);
-  const voiceLabel = { off: 'Voice', connecting: 'Connecting mic', listening: 'Listening', speaking: 'Speaking' }[voice.status];
+  const voiceLabel = { off: 'Voice', connecting: 'Connecting mic', listening: 'Listening', processing: 'Working on it', speaking: 'Speaking' }[voice.status];
   const visibleSteps = streaming && active ? steps : [];
 
   return <div className="app" onKeyDown={(event) => { if (event.key === 'Escape' && drawer) closeTrace(); }}>
@@ -273,7 +275,7 @@ function App() {
             {Object.entries(faultLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
           </select><p>Applies to the next chat turn.</p></div>}
         {Boolean(session?.tickets.length) && <div className="side-section receipts"><h2>Ticket receipts</h2>{session?.tickets.map((ticket) => <div key={ticket.id}><strong>{ticket.id}</strong><small>{ticket.invoice} · {ticket.queue}</small></div>)}</div>}
-        <p className="mode-label">{session?.mode === 'live' ? 'Live providers' : 'Local demo mode'}</p>
+        <p className="mode-label">{session?.mode === 'live' ? 'Live answers' : 'Demo mode'}</p>
       </aside>
       <section className="conversation" aria-label="Support conversation">
         <div className="conversation-head"><div><h1>Billing support</h1><p>Ask about invoices, refunds, and billing reviews.</p></div>
@@ -285,7 +287,7 @@ function App() {
             }}><span className="mic-icon" aria-hidden="true" />{voiceLabel}</button>
         </div>
         {voice.status !== 'off' && <div className="voice-panel"><div className="wave" aria-hidden="true">{voice.wave.map((level, index) => <i key={index} style={{ height: `${5 + level * 28}px` }} />)}</div>
-          <div><strong>{voiceLabel}</strong><small>{session?.voice === 'streaming' ? 'AI-generated voice' : 'Browser voice preview'}</small></div>
+          <div><strong role="status">{voiceLabel}</strong><small>{session?.voice === 'streaming' ? 'AI-generated voice' : 'Browser speech'}</small></div>
           {voice.status === 'speaking' && <button type="button" className="subtle" onClick={stopResponse}>Stop playback</button>}
         </div>}
         <div className="messages" ref={scroll} onScroll={() => {

@@ -16,11 +16,11 @@ Record the demo browser tab and your webcam. The main cut runs about **6 minutes
 
 ## 1:35–3:15 · Switch to voice, interrupt, and confirm
 
-**On screen** — Enable Voice and ask, “How does my annual contract affect that?” Let the reply begin playing. Interrupt with “Wait, can you open a billing review?” Wait for the proposal, say “Yes, please,” and show the ticket receipt and its trace.
+**On screen** — Enable Voice and ask, “How does my annual contract affect that?” Let the reply begin playing. Click Stop playback, then ask “Can you open a billing review?” Wait for the proposal, say “Yes, please,” and show the ticket receipt and its trace.
 
 > I’ll switch to voice in the same conversation. The audio waveform responds to input and interim text updates while I speak. The follow-up can refer to the earlier invoice question because both channels share the same session. [Speak the first question, wait for audio, then interrupt.]
 >
-> Playback stops as the next utterance begins. The browser clears scheduled audio and the server cancels the previous turn. The review workflow pulls the annual policy and the Pro support guide before asking for confirmation. [Confirm aloud and wait for the receipt.]
+> Stop playback cancels the spoken reply, and the browser begins listening again. The transcript and existing ticket context stay visible. The review workflow pulls the annual policy and the Pro support guide before asking for confirmation. [Confirm aloud and wait for the receipt.]
 >
 > The ticket was routed to the Priority queue. The write happens only after confirmation. If the same review is confirmed again in this demo session, the server returns the existing receipt.
 
@@ -34,11 +34,11 @@ Record the demo browser tab and your webcam. The main cut runs about **6 minutes
 
 **On screen** — Show the architecture diagram in the README and one policy chunk from `policies/billing.md`. Switch back to the successful refund turn and expand its prompt trace. Point out latency, usage, and the estimate. End on the app.
 
-> React uses a WebSocket to receive text, workflow events, and voice audio. The Node service owns the session and the state machine. It sends microphone frames to Deepgram, and finalized speech enters the same path as typed text. Assistant speech is synthesized from the answer the user already sees.
+> React uses a WebSocket to receive text and workflow events. The Node service owns the session and the state machine. Browser speech recognition sends finalized transcripts into the same path as typed text, and browser speech synthesis reads the answer aloud. An optional Deepgram adapter supports streaming audio.
 >
 > For retrieval, I chunked the handbook by section. That keeps a rule with its exceptions and gives each citation a stable name and version. Postgres uses pgvector to rank the sections by cosine similarity. The query filters by plan and contract before ranking. The cutoff is configurable, and the model can decline a question when the retrieved passages don’t answer it. The server checks that each returned passage is actually present in an eligible source before streaming it.
 >
-> The tools are mock implementations, but the boundaries are explicit. Account checks and ticket writes stay server-side, and the model can’t grant itself permission to act. Postgres stores the session, so it can be recovered after a reconnect. The trace shows where time went and what the model used. The dollar figure estimates OpenAI usage, and the latency to first audio is measured at the first server audio frame.
+> The tools are mock implementations, but the boundaries are explicit. Account checks and ticket writes stay server-side, and the model can’t grant itself permission to act. Postgres stores the session, so it can be recovered after a reconnect. The trace shows where time went and what the model used. The dollar figure estimates OpenAI usage, and the first-audio-frame metric is available when the optional streaming provider is selected.
 >
 > The repo includes a local demo, a live configuration, and automated tests for filtering, confirmation, interrupted playback, and recovery. Thanks for reviewing HarborDesk.
 

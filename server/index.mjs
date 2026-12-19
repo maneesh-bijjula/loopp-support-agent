@@ -26,6 +26,7 @@ function json(response, status, value) {
 
 export function createApp({ settings = config, store = settings.live ? pgStore(settings.databaseUrl) : memoryStore(),
   transcribe = openTranscription, speak = streamSpeech } = {}) {
+  const streamingVoice = settings.voiceProvider === 'deepgram' && Boolean(settings.deepgramKey);
   const clients = new Map();
   const loads = new Map();
   const budgets = new Map();
@@ -63,7 +64,7 @@ export function createApp({ settings = config, store = settings.live ? pgStore(s
     return loads.get(id);
   }
   const snapshot = (state) => ({ ...state, accounts: Object.values(accounts).map(({ id, label }) => ({ id, label })),
-    voice: settings.deepgramKey ? 'streaming' : 'browser', faults: settings.faults, mode: settings.mode });
+    voice: streamingVoice ? 'streaming' : 'browser', faults: settings.faults, mode: settings.mode });
 
   const server = http.createServer(async (request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -182,7 +183,7 @@ export function createApp({ settings = config, store = settings.live ? pgStore(s
           await store.save(id, session);
           emit({ type: 'turn.answer', message: result.output ? assistant : null, pending: session.pending,
             tickets: session.tickets, trace });
-          if (channel === 'voice' && settings.deepgramKey && result.output && !abort.signal.aborted) {
+          if (channel === 'voice' && streamingVoice && result.output && !abort.signal.aborted) {
             try {
               await speak(result.output, abort.signal, (pcm) => {
                 if (abort.signal.aborted) return;
@@ -211,7 +212,7 @@ export function createApp({ settings = config, store = settings.live ? pgStore(s
     function enqueue(action) { commands = commands.then(action).catch(failure); }
     function beginVoice(sampleRate) {
       stopVoice();
-      if (!settings.deepgramKey || !supportedRate.has(sampleRate)) {
+      if (!streamingVoice || !supportedRate.has(sampleRate)) {
         return send({ type: 'voice.error', message: 'Streaming voice is unavailable at this sample rate.' });
       }
       if (!consume(`voice:${id}`, 6) || !consume('voice:global', 32)) {
@@ -262,7 +263,7 @@ export function createApp({ settings = config, store = settings.live ? pgStore(s
         return;
       }
       if (msg.type === 'turn.submit') {
-        enqueue(() => submit(msg.text, !settings.deepgramKey && msg.channel === 'voice' ? 'voice' : 'chat',
+        enqueue(() => submit(msg.text, !streamingVoice && msg.channel === 'voice' ? 'voice' : 'chat',
           settings.faults && faults.has(msg.fault) ? msg.fault : undefined));
       } else if (msg.type === 'voice.start') {
         enqueue(() => beginVoice(msg.sampleRate));

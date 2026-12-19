@@ -68,9 +68,9 @@ async function waitFor(predicate, start = 0, timeout = 18_000, label = 'event') 
 }
 const send = (event) => socket.send(JSON.stringify(event));
 
-async function turn(text) {
+async function turn(text, channel = 'chat') {
   const start = events.length;
-  send({ type: 'turn.submit', text });
+  send({ type: 'turn.submit', text, channel });
   const answer = await waitFor(({ type }) => type === 'turn.answer', start, 18_000, 'chat answer');
   await waitFor(({ type, turnId }) => type === 'turn.end' && turnId === answer.turnId, start, 18_000, 'completed chat turn');
   return { answer, events: events.slice(start) };
@@ -119,6 +119,12 @@ try {
     send({ type: 'voice.stop' });
     receipt = spoken.tickets[0];
     console.log('PASS  Streaming speech transcription and synthesis, with confirmation across modes');
+  } else if (state.voice === 'browser') {
+    const spoken = await turn('Yes, please.', 'voice');
+    assert.equal(spoken.answer.trace.channel, 'voice');
+    assert.equal(spoken.answer.message?.channel, 'voice');
+    receipt = spoken.answer.tickets[0];
+    console.log('PASS  Browser voice transcript uses the shared support session');
   } else {
     receipt = (await turn('Yes, please.')).answer.tickets[0];
     console.log('SKIP  Live speech sample. Use --audio=path/to/yes-please.wav to verify speech providers.');

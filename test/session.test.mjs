@@ -4,7 +4,7 @@ import test from 'node:test';
 import WebSocket from 'ws';
 import { createApp } from '../server/index.mjs';
 
-const settings = { mode: 'demo', live: false, faults: true, secret: 'test-only', deepgramKey: 'provider-replaced-in-test' };
+const settings = { mode: 'demo', live: false, faults: true, secret: 'test-only', voiceProvider: 'deepgram', deepgramKey: 'provider-replaced-in-test' };
 
 async function connect(base, cookie) {
   const ws = new WebSocket(base.replace('http:', 'ws:') + '/ws', { headers: { cookie, origin: base } });
@@ -112,4 +112,33 @@ test('rejects unsigned sessions and cross-origin WebSockets', async (t) => {
     const [error] = await once(ws, 'error');
     assert.match(error.message, /403/);
   }
+});
+
+test('browser voice transcripts share a chat session without a speech API', async (t) => {
+  const { server, sockets } = createApp({ settings: { ...settings, voiceProvider: 'browser' },
+    transcribe() { assert.fail('Browser voice must not open a speech-provider stream'); },
+    async speak() { assert.fail('Browser voice must not call server speech synthesis'); },
+  });
+  t.after(async () => {
+    for (const ws of sockets.clients) ws.terminate();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const bootstrap = await fetch(base + '/api/bootstrap');
+  const cookie = bootstrap.headers.get('set-cookie').split(';')[0];
+  const client = await connect(base, cookie);
+  const { state } = await client.wait((event) => event.type === 'session');
+  assert.equal(state.voice, 'browser');
+  client.send({ type: 'turn.submit', text: 'Open a billing review' });
+  const proposal = await client.wait((event) => event.type === 'turn.answer');
+  assert.equal(proposal.pending.invoice, 'INV-2041');
+  await client.wait((event) => event.type === 'turn.end' && event.turnId === proposal.turnId);
+  client.send({ type: 'turn.submit', channel: 'voice', text: 'Yes, please' });
+  const confirmation = await client.wait((event) => event.type === 'turn.answer' && event.trace.channel === 'voice');
+  assert.equal(confirmation.message.channel, 'voice');
+  assert.equal(confirmation.tickets[0].invoice, 'INV-2041');
+  await client.wait((event) => event.type === 'turn.end' && event.turnId === confirmation.turnId);
+  assert.equal(client.events.some((event) => event.type === 'voice.audio'), false);
 });

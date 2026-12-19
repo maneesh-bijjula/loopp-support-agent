@@ -2,13 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 
 type BrowserRecognition = {
   continuous: boolean; interimResults: boolean; lang: string;
+  processLocally?: boolean;
   onresult: ((event: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onstart: (() => void) | null;
   onend: (() => void) | null; onerror: ((event: { error: string }) => void) | null;
   start(): void; abort(): void;
 };
 
-type SpeechWindow = Window & { SpeechRecognition?: new () => BrowserRecognition; webkitSpeechRecognition?: new () => BrowserRecognition };
-export type VoiceStatus = 'off' | 'connecting' | 'listening' | 'speaking';
+type RecognitionConstructor = {
+  new (): BrowserRecognition;
+  available?: (options: { langs: string[]; processLocally: boolean }) => Promise<string>;
+};
+type SpeechWindow = Window & { SpeechRecognition?: RecognitionConstructor; webkitSpeechRecognition?: RecognitionConstructor };
+export type VoiceStatus = 'off' | 'connecting' | 'listening' | 'processing' | 'speaking';
 const silence = Array.from({ length: 19 }, () => 0.08);
 
 export function useVoice({ send, audio, onPartial, onBargeIn, onError }: {
@@ -24,6 +30,7 @@ export function useVoice({ send, audio, onPartial, onBargeIn, onError }: {
   const stream = useRef<MediaStream | null>(null);
   const worklet = useRef<AudioWorkletNode | null>(null);
   const recognition = useRef<BrowserRecognition | null>(null);
+  const utterance = useRef<SpeechSynthesisUtterance | null>(null);
   const pendingSpeech = useRef(false);
   const ready = useRef(false);
   const generation = useRef(0);
@@ -35,7 +42,7 @@ export function useVoice({ send, audio, onPartial, onBargeIn, onError }: {
   const followup = useRef<number | undefined>(undefined);
 
   function cut() {
-    const interrupted = sources.current.size > 0 || Boolean(recognition.current && window.speechSynthesis?.speaking);
+    const interrupted = sources.current.size > 0 || Boolean(utterance.current);
     playAt.current = 0;
     for (const source of sources.current) {
       source.onended = null;
@@ -44,7 +51,10 @@ export function useVoice({ send, audio, onPartial, onBargeIn, onError }: {
     }
     sources.current.clear();
     pendingSpeech.current = false;
-    if (window.speechSynthesis?.speaking || window.speechSynthesis?.pending) window.speechSynthesis.cancel();
+    if (utterance.current) {
+      utterance.current = null;
+      window.speechSynthesis.cancel();
+    }
     if (enabled.current && ready.current) setStatus('listening');
     return interrupted;
   }
@@ -56,7 +66,10 @@ export function useVoice({ send, audio, onPartial, onBargeIn, onError }: {
     cut();
     clearTimeout(followup.current);
     if (recognition.current) {
+      recognition.current.onstart = null;
+      recognition.current.onresult = null;
       recognition.current.onend = null;
+      recognition.current.onerror = null;
       recognition.current.abort();
     }
     recognition.current = null;
@@ -84,6 +97,9 @@ export function useVoice({ send, audio, onPartial, onBargeIn, onError }: {
     enabled.current = true;
     setStatus('connecting');
     try {
+      const browser = window as SpeechWindow;
+      const Recognition = browser.SpeechRecognition || browser.webkitSpeechRecognition;
+      if (mode === 'browser' && !Recognition) throw new Error('Speech recognition is unavailable in this browser. Try Chrome or continue typing.');
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone access requires HTTPS or localhost.');
       const ac = new AudioContext();
       context.current = ac;
@@ -117,34 +133,49 @@ export function useVoice({ send, audio, onPartial, onBargeIn, onError }: {
         if (!send({ type: 'voice.start', sampleRate: ac.sampleRate })) throw new Error('Reconnect to the support session before enabling voice.');
         return;
       }
-      const browser = window as SpeechWindow;
-      const Recognition = browser.SpeechRecognition || browser.webkitSpeechRecognition;
-      if (!Recognition) throw new Error('Browser voice requires speech recognition support. Chat is still available.');
+      if (!Recognition) return;
       const recognizer = new Recognition();
       recognizer.lang = 'en-US';
       recognizer.continuous = false;
       recognizer.interimResults = true;
       recognizer.onresult = (event) => {
+        if (recognition.current !== recognizer || pendingSpeech.current) return;
+        const final: string[] = [];
         let draft = '';
         for (let index = event.resultIndex; index < event.results.length; index++) {
           const result = event.results[index];
           const text = result[0].transcript.trim();
-          if (result.isFinal && text && !pendingSpeech.current) {
-            onPartial('');
-            onBargeIn();
-            pendingSpeech.current = send({ type: 'turn.submit', channel: 'voice', text });
-          } else if (!result.isFinal) draft += `${text} `;
+          if (result.isFinal && text) final.push(text);
+          else if (!result.isFinal) draft += `${text} `;
         }
-        if (draft.trim()) onPartial(draft.trim());
+        if (final.length) {
+          onPartial('');
+          onBargeIn();
+          pendingSpeech.current = send({ type: 'turn.submit', channel: 'voice', text: final.join(' ') });
+          if (pendingSpeech.current) setStatus('processing');
+        } else onPartial(draft.trim());
       };
-      recognizer.onend = () => { followup.current = window.setTimeout(listen, 150); };
+      recognizer.onstart = markReady;
+      recognizer.onend = () => {
+        if (recognition.current !== recognizer || pendingSpeech.current) return;
+        clearTimeout(followup.current);
+        followup.current = window.setTimeout(listen, 150);
+      };
       recognizer.onerror = ({ error }) => {
         if (error === 'no-speech' || error === 'aborted') return;
         stop();
-        onError('Browser speech recognition is unavailable. You can continue in chat.');
+        onError(error === 'not-allowed' || error === 'service-not-allowed'
+          ? 'Allow microphone and speech recognition access in Chrome, or continue typing.'
+          : 'Browser speech recognition is temporarily unavailable. You can retry voice or continue typing.');
       };
+      // Prefer an installed local recognizer when the browser exposes it.
+      if (Recognition.available && 'processLocally' in recognizer) {
+        try {
+          recognizer.processLocally = await Recognition.available({ langs: [recognizer.lang], processLocally: true }) === 'available';
+        } catch { /* Older browsers may use their built-in online recognizer. */ }
+      }
+      if (attempt !== generation.current) return;
       recognition.current = recognizer;
-      markReady();
       recognizer.start();
     } catch (error) {
       if (attempt !== generation.current) return;
@@ -191,19 +222,36 @@ export function useVoice({ send, audio, onPartial, onBargeIn, onError }: {
     if (!text || !window.speechSynthesis) { resumeBrowser(); return; }
     const speech = new SpeechSynthesisUtterance(text);
     speech.lang = 'en-US';
-    speech.onend = resumeBrowser;
-    speech.onerror = resumeBrowser;
+    utterance.current = speech;
+    pendingSpeech.current = true;
+    speech.onend = () => finishBrowserSpeech(speech);
+    speech.onerror = () => finishBrowserSpeech(speech);
     setStatus('speaking');
     window.speechSynthesis.speak(speech);
   }
 
+  function finishBrowserSpeech(speech: SpeechSynthesisUtterance) {
+    if (utterance.current !== speech) return;
+    utterance.current = null;
+    resumeBrowser();
+  }
+
   function resumeBrowser() {
-    if (!enabled.current) return;
+    if (!enabled.current || !recognition.current) return;
     pendingSpeech.current = false;
     setStatus('listening');
+    clearTimeout(followup.current);
     followup.current = window.setTimeout(listen, 180);
   }
 
+  function awaitBrowserResponse() {
+    if (!enabled.current || !recognition.current) return;
+    pendingSpeech.current = true;
+    clearTimeout(followup.current);
+    setStatus('processing');
+    recognition.current.abort();
+  }
+
   useEffect(() => () => stop(false), []);
-  return { status, wave, start, stop, cut, play, markReady, browserSpeak, resumeBrowser };
+  return { status, wave, start, stop, cut, play, markReady, browserSpeak, resumeBrowser, awaitBrowserResponse };
 }
