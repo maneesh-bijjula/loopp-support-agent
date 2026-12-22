@@ -1,80 +1,89 @@
-# HarborDesk Support
+# HarborDesk · AI Customer Support Agent
 
-A portfolio billing-support agent originally built for an AI Engineer assessment. It streams chat replies and workflow status, offers browser voice with live transcripts and interruptible playback, and shares one server-owned session across both modes.
+[![Build and test](https://github.com/maneesh-bijjula/harbordesk-support-agent/actions/workflows/checks.yml/badge.svg)](https://github.com/maneesh-bijjula/harbordesk-support-agent/actions/workflows/checks.yml)
 
-[Try the hosted demo](https://loopp-harbordesk.onrender.com/).
+HarborDesk is a full-stack customer support agent for a fictional subscription business. It brings streaming chat, browser voice, policy-grounded answers, and ticket workflows into a shared conversation, with an interactive trace of each support decision.
 
-## Run locally
+**[Try the live demo](https://harbordesk-support-agent.onrender.com/)** — no API keys or sign-in required. The free host may take a moment to wake up on the first request.
 
-```sh
-npm ci
-npm run build
-npm start
-```
+## Features
 
-Open `http://localhost:8787`. Default demo mode uses an in-memory session store and a deterministic policy lookup. It needs no API keys. Voice uses the browser’s built-in speech recognition and speech synthesis by default, with no speech-provider API key. Chrome is recommended, and recognition requires microphone permission. The browser may use its own online recognition service if an on-device recognizer is unavailable. Live answer generation is optional.
+- **Real-time chat and voice** with streaming replies, interim voice transcripts, spoken responses, and interruptible playback.
+- **Grounded answers** with policy citations, subscription and contract eligibility checks, and escalation when evidence is insufficient.
+- **Multi-step support workflows** with visible identity, plan, and contract checks, explicit customer confirmation, and idempotent simulated ticket creation.
+- **Session continuity** across text and voice, with reconnect recovery while the session is available.
+- **Observability** including tool progress, retrieval scores, latency, source validation, and model usage when live generation is enabled.
+- **Graceful failure handling** with reproducible timeout, rate-limit, and tool-failure scenarios.
 
-To work with hot reload, run `npm run dev:server` and `npm run dev` in separate terminals. Vite proxies calls to the local Node server on port 8787.
+## Try it
 
-## Live providers and deployment
-
-1. Copy `.env.example` to `.env`. Set `APP_MODE=live`, `OPENAI_API_KEY`, `DATABASE_URL`, and a random `SESSION_SECRET` of at least 32 characters. Keep secrets on the server. Use a direct or session-mode PostgreSQL connection URI with TLS settings appropriate to the host.
-2. Use Supabase Postgres with the vector extension available, or run `docker compose up -d --wait` for a local pgvector database. For the local container, use `postgresql://harbordesk:local_harbordesk@localhost:55432/harbordesk`. The application uses its own `support_*` tables. Row-level security keeps the tables server-only. Seed and run the app with the database role that owns these tables.
-3. Run `npm run seed` to create the schema and embed all six Markdown sections. The seed replaces policy sections atomically. Accounts and tickets are fictional. Build and start the app, then check `/healthz`.
-4. On Render, connect the GitHub repository as a Blueprint and supply the database and provider secrets. `render.yaml` uses a paid Starter service, one instance, managed HTTPS, and policy seeding before each deployment. On a free web service, omit the Blueprint pre-deploy command and set `SEED_POLICIES_ON_START=true` to seed an empty database on the first live start. Run `npm run seed` after updating policies on an existing database. Expect a cold start on the free plan.
-5. Open the HTTPS URL in Chrome. Try the scripted cases below. Browser voice works in both demo and live answer modes. A speech-provider account is optional. Set `VOICE_PROVIDER=deepgram` and `DEEPGRAM_API_KEY` to enable the advanced streaming speech integration. `DEMO_FAULTS=true` exposes the one-turn failure selector for the review.
-
-## Verify the deployed demo
-
-Run the smoke check against the exact link you plan to send. It opens a fresh session, checks a cited refund answer and streamed tool progress, confirms one Priority ticket, retries the same write, and checks escalation. `--live` fails if the host is running the local demo configuration.
-
-```sh
-npm run smoke -- https://your-demo-host.example --live
-```
-
-The smoke check also sends a simulated browser transcript through the shared session. Verify the microphone and spoken replies interactively in Chrome. For the optional Deepgram streaming mode, add a short mono, signed 16-bit PCM WAV of “Yes, please.” For example, on macOS you can generate it without a microphone:
-
-```sh
-say --file-format=WAVE --data-format=LEI16@24000 --channels=1 -o /tmp/harbordesk-confirm.wav 'Yes, please.'
-npm run smoke -- https://your-demo-host.example --live --audio=/tmp/harbordesk-confirm.wav
-```
-
-The optional audio check uses the streaming speech-provider session and verifies a transcript and returned PCM frames.
+1. Choose a fictional customer in the account selector and ask, “Can I get a refund for my latest invoice?” Expand the citation and open **Turn trace**.
+2. Enable **Voice** in Chrome, allow microphone access, and ask, “Can you open a billing review?” Confirm with “Yes, please.” A Priority or Standard receipt appears based on the account.
+3. Try an unsupported request such as “Can you refund my airline ticket?” to see escalation. Select a failure simulation and retry the same question to see recovery.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    UI[React chat and Web Audio] <-->|WebSocket| API[Node session and workflow]
-    API <-->|Identity, plan, contract and ticket| Tools[Mock support tools]
-    API <-->|Eligible policy vectors and session state| DB[(Postgres with pgvector)]
-    API <-->|Embeddings and streamed evidence selection| LLM[OpenAI]
-    UI <-->|Speech recognition and synthesis| Voice[Browser speech]
-    API <-->|Optional streaming speech| Provider[Deepgram]
+    Browser[React + TypeScript] <-->|WebSocket| API[Node.js support workflow]
+    Browser <-->|Recognition and synthesis| Speech[Browser speech]
+    API <-->|Account checks and review| Tools[Simulated support tools]
+    API <-->|Default demo| Demo[Policy corpus + session memory]
+    API <-->|Optional live mode| DB[(PostgreSQL + pgvector)]
+    API <-->|Optional embeddings and generation| LLM[OpenAI]
+    API <-->|Optional streaming audio| Provider[Deepgram]
 ```
 
-- **Orchestration.** The state machine verifies the selected demo identity, checks the subscription and contract, and retrieves eligible policy. It selects an answer, escalation, clarification, or ticket proposal based on the outcome. A confirmation gates the simulated ticket write. A unique account, invoice, and action key keeps repeated submissions idempotent within the session. A handoff is recorded as an escalation in the trace for the demo.
-- **Grounding.** Each level-two Markdown heading is a chunk so rules and exceptions stay together. Authored metadata includes a stable section ID, version, tier, contract, and retrieval terms. The live query uses exact cosine ranking on the tiny corpus with eligibility filters inside SQL and a configurable initial similarity cutoff of 0.40. The score is a similarity measure and the cutoff still needs calibration on live provider data. The model selects complete passages and the backend checks every excerpt against an eligible source before sending it. This limits fluency in exchange for an auditable answer. The local lookup uses authored keywords and should be evaluated independently from vector retrieval.
-- **Voice and continuity.** Interim speech events render as a live transcript. Final utterances pass through the same state machine as typed turns. In browser voice mode, listening resumes after the reply finishes. Stop playback interrupts the spoken answer and restarts listening. The optional streaming provider also supports automatic speech-start interruption. Turn IDs suppress late output. A committed ticket receipt survives interruption. Chat will continue to work if voice is unavailable.
-- **Observability.** Each turn reports step status and timing, policy retrieval scores, prompt template and redacted inputs when the model was used, token counts, and estimated OpenAI cost. The first-audio figure measures the first PCM frame in optional streaming mode. Browser-generated speech does not report a server audio frame. The estimate uses provider-reported usage and excludes Deepgram charges. Demo turns have no model usage to report.
-- **Failure and state.** The server bounds upstream calls and returns specific fallback messages for timeouts, rate limits, and simulated tool errors. One transient embedding HTTP retry fits inside the turn budget. Signed session cookies, same-origin sockets, usage limits, bounded transcript history, and a one-day retention window suit a single-instance review demo. Raw audio is not saved by this app. Use only fictional data. The regex redaction covers common patterns and is unsuitable as a general-purpose sensitive-data detector.
+The Node.js server owns the conversation, validates account eligibility, retrieves policy evidence, and gates ticket creation behind confirmation. WebSocket events carry progress, response text, citations, and traces to the React client.
 
-## Review and evaluation
+Policy documents are chunked by section to preserve rules and exceptions together. Each section includes a stable ID, version, subscription tier, and contract metadata. Demo mode uses an authored keyword lookup with an in-memory session store. Optional live mode uses cosine similarity in pgvector, metadata filtering before ranking, a configurable retrieval cutoff, and model-assisted evidence selection. Exact source verification limits unsupported claims.
+
+Browser voice uses the Web Speech APIs and shares the text workflow. The browser may use its built-in online speech service when on-device recognition is unavailable. Optional streaming voice adds server-side audio synthesis and automatic spoken interruption handling. Manual Stop playback works with browser voice.
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | React, TypeScript, Vite, Web Speech API |
+| Backend | Node.js, HTTP, WebSockets (`ws`) |
+| Retrieval | Versioned Markdown policy corpus, optional OpenAI embeddings and pgvector |
+| Persistence | In-memory demo sessions or optional PostgreSQL |
+| Deployment | Render, GitHub Actions |
+
+## Run locally
+
+Requires Node.js 22.13 or later.
+
+```sh
+git clone https://github.com/maneesh-bijjula/harbordesk-support-agent.git
+cd harbordesk-support-agent
+npm ci
+npm run build
+npm start
+```
+
+Open `http://localhost:8787` in Chrome. The default demo runs without credentials or a database. For hot reload, run `npm run dev:server` and `npm run dev` in separate terminals.
+
+## Optional live providers
+
+Enable this mode to use OpenAI for evidence selection and PostgreSQL for vector retrieval and persistent sessions.
+
+1. Copy `.env.example` to `.env`. Set `APP_MODE=live`, `OPENAI_API_KEY`, `DATABASE_URL`, and a random `SESSION_SECRET` of at least 32 characters. Store credentials in server-side environment settings.
+2. Use a managed PostgreSQL instance with pgvector or run `docker compose up -d --wait` locally. The local URI is `postgresql://harbordesk:local_harbordesk@localhost:55432/harbordesk`. Use the database role that owns the support tables and appropriate TLS settings for remote connections.
+3. Run `npm run seed` to create the schema and index the policy documents. Build and start the app. Set `SEED_POLICIES_ON_START=true` for hosts that should seed an empty database on first live startup.
+4. Browser voice remains the default. To enable optional streaming speech, set `VOICE_PROVIDER=deepgram` with `DEEPGRAM_API_KEY`.
+
+Sessions use signed cookies, same-origin WebSockets, bounded history, and usage limits. Ticket actions use fictional data. Source validation and the configurable similarity cutoff help the system escalate unsupported requests. The cutoff can be calibrated against a larger domain-specific evaluation set.
+
+## Test and deploy
 
 ```sh
 npm test
+npm run smoke -- https://harbordesk-support-agent.onrender.com
 ```
 
-The suite exercises the orchestration, source validation, fault handling, WebSocket authentication, cross-mode sessions, interrupted audio, and idempotent writes. GitHub Actions also exercises the database adapter against a disposable PostgreSQL service with pgvector. Provider-dependent tests use controlled inputs. Run this table again with real providers on the HTTPS URL before sharing it.
+The automated suite covers streaming responses, citations, account authorization, cross-mode confirmation, duplicate protection, failure recovery, and WebSocket security. GitHub Actions also verifies the pgvector adapter against a disposable PostgreSQL service. The hosted smoke check exercises simulated browser transcripts over the actual WebSocket session. To test speech recognition and playback, use the Voice control interactively in Chrome.
 
-| Try | Expected behavior |
-| --- | --- |
-| Pro annual · “Can I get a refund for my latest invoice?” | Cites the annual policy and includes the refund limitation. |
-| Starter monthly · “How long does a billing review take?” | Cites Starter support and the three-business-day response target. |
-| “Open a billing review” then “Yes, please” in voice | One receipt associated with the verified account. Repeating returns the same receipt. |
-| Click Stop playback and speak a follow-up | Audio stops and the new utterance appears in the same session. |
-| “Can you refund my airline ticket?” | Escalates without a policy answer or billing action. |
-| Select the unverified persona and request a ticket | Stops at identity verification. |
-| Turn on a model timeout, rate limit, or tool failure | Displays a specific fallback. A subsequent turn can proceed normally. |
+Pass `--live` to the smoke check when validating a deployment with live answer generation. In optional streaming speech mode, `--audio=/path/to/confirmation.wav` also validates a short mono, signed 16-bit PCM sample saying “Yes, please.”
 
-[Walkthrough script](docs/walkthrough.md)
+The included `render.yaml` provisions a free Node.js web service in demo mode with HTTPS, a generated session secret, and a `/healthz` endpoint. Set live-provider credentials in Render’s Environment settings if enabling live retrieval later.

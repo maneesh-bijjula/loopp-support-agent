@@ -1,11 +1,10 @@
 services:
   - type: web
-    name: loopp-support-agent
+    name: harbordesk-support-agent
     runtime: node
-    plan: starter
+    plan: free
     numInstances: 1
     buildCommand: npm ci --include=dev && npm run build
-    preDeployCommand: npm run seed
     startCommand: npm start
     healthCheckPath: /healthz
     envVars:
@@ -14,14 +13,12 @@ services:
       - key: BIND_HOST
         value: '0.0.0.0'
       - key: APP_MODE
-        value: live
+        value: demo
+      - key: VOICE_PROVIDER
+        value: browser
       - key: DEMO_FAULTS
         value: 'true'
       - key: SESSION_SECRET
         generateValue: true
-      - key: DATABASE_URL
-        sync: false
-      - key: OPENAI_API_KEY
-        sync: false
-      - key: VOICE_PROVIDER
-        value: browser
+      - key: SEED_POLICIES_ON_START
+        value: 'true'

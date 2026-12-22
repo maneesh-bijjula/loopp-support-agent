@@ -1,5 +1,6 @@
 {
-  "name": "loopp-support-agent",
+  "name": "harbordesk-support-agent",
+  "description": "Customer support agent with streaming chat, browser voice, grounded policy retrieval, and simulated ticket workflows.",
   "version": "0.1.0",
   "private": true,
   "type": "module",
